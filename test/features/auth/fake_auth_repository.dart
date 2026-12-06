@@ -11,7 +11,11 @@ AuthSession sessionFor({
   String lastName = 'Customer',
   String phone = '',
 }) {
-  final now = DateTime(2026, 11, 5, 12);
+  // Relative to the clock, never a fixed date. A pinned `now` here gave the
+  // refresh token a real calendar expiry, so the whole fixture quietly went
+  // dead 30 days later and took the refresh tests with it. Tests that need an
+  // expired pair build one explicitly — see `expiredRefresh()`.
+  final now = DateTime.now();
   return AuthSession(
     user: AuthUser(
       id: id,

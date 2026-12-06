@@ -2,6 +2,36 @@
 
 Decisions, gotchas and anything learned that is not obvious from the code.
 
+## A test fixture with a calendar date in it has a fuse on it
+
+`sessionFor()` in `test/features/auth/fake_auth_repository.dart` built every
+test's signed-in session from a pinned clock:
+
+```dart
+final now = DateTime(2026, 11, 5, 12);
+// refreshExpiresAt: now.add(const Duration(days: 30))
+```
+
+That put the refresh token's expiry at **2026-12-05 12:00**, a real moment in
+the calendar. On **2026-12-06** it had passed, and four tests in
+`token_persistence_test.dart` began failing on a suite nobody had touched —
+the last commit before it was documentation. The failures read as a broken
+refresh (`0` requests made, a null session, `refresh()` answering false), but
+nothing was broken: `AuthController` saw a dead refresh token, correctly
+refused to spend it, and cleared the session. The fixture was the only thing
+wrong, and it had been wrong since the day it was written.
+
+**The fuse was 30 days long**, which is why it survived every run from task
+3.x to 16.1 and then went off between two commits that changed no Dart at all.
+`now` is `DateTime.now()` now, so the pair is always live; the tests that want
+a dead one build it explicitly in `expiredRefresh()`, which already used a
+relative clock and never failed.
+
+The rule this leaves: **a fixture may pin a date only when the assertion is
+about that date.** `auth_models_test.dart` keeps its own
+`DateTime(2026, 11, 5, 12)` and is right to — it asserts that parsing puts the
+expiry where the payload said, and never compares it to the wall clock.
+
 ## The free plugin's settings save destroys a pasted private key
 
 `new_settings_response()` — the save the React settings UI posts to — ran
