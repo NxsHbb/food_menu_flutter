@@ -126,9 +126,9 @@ It wants the `wordpress_test_cookie` that a prior `GET` sets, and a browser
 user agent; with both it signs in normally. `tool/seed/live_session.py` does
 this and is the thing to copy for any future live seeding.
 
-## A release APK does not build on this toolchain, and 13.2 needs to know
+## A release APK does not build on a JDK below 21 — solved 2026-12-06
 
-`flutter build apk --release` fails in `lintVitalAnalyzeRelease`, for
+`flutter build apk --release` failed in `lintVitalAnalyzeRelease`, for
 `url_launcher_android` and `webview_flutter_android` — not for app code:
 
 ```
@@ -137,18 +137,47 @@ Message: 'java.lang.Object java.util.List.removeLast()'
 The crash seems to involve the detector `com.android.tools.lint.checks.CommentDetector`.
 ```
 
-`List.removeLast()` arrived with Java 21's `SequencedCollection`, so this is
-the bundled lint running against a JDK that does not have it — a toolchain
-mismatch, not a fault in either plugin. **`lintVital` runs for release
-variants only**, which is why every debug run and the whole test suite are
-unaffected and why this had gone unnoticed: nothing before task 15.1 needed a
-release APK.
+**The cause was the JDK Gradle ran on, and it was set outside the repo.**
+`~/.gradle/gradle.properties` carried
+`org.gradle.java.home=/Library/Java/JavaVirtualMachines/temurin-17.jdk/...`,
+a machine-wide pin to Java 17. AGP 9.3.1 ships `lint-checks-32.3.1`, whose
+classes are **Java 17 bytecode that calls `List.removeLast()`** — a
+`SequencedCollection` method added in Java 21. Compiled against a 21 classpath,
+targeted at 17, so it loads fine and then dies the moment the call is reached.
+The real call site is `JavaDocParser.parseDataItem`, inside the IntelliJ
+java-psi lint bundles; `CommentDetector` is only the detector that walked into
+it, which is why the message blames a detector and the task blames a plugin.
 
-It does not block the app's own verification — `flutter build apk --debug`
-installs and runs on the handset, and the pay-page webview behaves the same —
-but **it blocks task 13.2**, which cannot produce a signed release build until
-lint is pinned to a newer version, AGP is upgraded, or `checkReleaseBuilds` is
-switched off for the plugin modules. Picking between those is 13.2's job.
+**Measured both ways on the same task and the same code**, only the daemon JVM
+changing: `:url_launcher_android:lintVitalAnalyzeRelease` fails on 17 and
+passes on 21.
+
+### Why the fix is a criteria file and not a property
+`org.gradle.java.home` in `GRADLE_USER_HOME` is read **before** the project's
+`gradle.properties`, so the repo cannot override a machine that pins a JDK —
+the obvious fix does not work. **Daemon JVM criteria outranks both**:
+`android/gradle/gradle-daemon-jvm.properties` with `toolchainVersion=21` was
+honoured over the home pin, verified from a cold start with every daemon
+stopped.
+
+Gradle then **auto-provisioned** Eclipse Adoptium 21.0.7 into `~/.gradle/jdks/`
+rather than using the Java 21 already on the machine inside Android Studio's
+JBR — Gradle's detection does not look inside the app bundle. That is the
+trade: a fresh clone and CI fix themselves, and pay a one-time JDK download on
+the first Android build.
+
+### The three fixes this entry used to propose were all wrong
+Pinning a newer lint, upgrading AGP, and switching off `checkReleaseBuilds`
+were listed here while the cause was still "a toolchain mismatch". Upgrading
+AGP would have pulled a lint needing **newer** Java still; disabling
+`checkReleaseBuilds` would have shipped releases with `lintVital` silently off,
+which is the check that exists to catch what breaks only in release. Neither
+touches the actual cause. Recorded because the diagnosis was right and the
+remedies did not follow from it.
+
+**`lintVital` runs for release variants only**, which is why every debug run
+and the whole test suite were unaffected, and why nothing before task 15.1
+needed a release APK to notice.
 
 ## The cart the app is holding is not the cart a signed-in API client sees
 
