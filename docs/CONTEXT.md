@@ -1549,6 +1549,27 @@ added it and warns that removing CocoaPods would build faster, which is a
 cleanup nobody has taken. Treat 15.0 as a fact for the store listing, not just
 a build setting.
 
+## The JDK the Android build runs on
+**Java 21, required, and the project picks it rather than the machine.**
+`android/gradle/gradle-daemon-jvm.properties` holds `toolchainVersion=21`,
+which is Gradle's daemon JVM criteria.
+
+It is there because **AGP 9.3.1's bundled lint needs Java 21 and says so only
+by crashing**: `lint-checks-32.3.1` is compiled to Java 17 bytecode but calls
+`List.removeLast()`, a `SequencedCollection` method that arrived in Java 21.
+On an older JDK `lintVitalAnalyzeRelease` dies with `NoSuchMethodError`, which
+reads as a bug in whichever plugin was being analysed. `lintVital` runs for
+**release variants only**, so debug builds and the whole test suite are
+unaffected and the failure shows up for the first time at release.
+
+The criteria file is used rather than a property because it is the only one
+that wins. `org.gradle.java.home` in `~/.gradle/gradle.properties` is read
+**before** the project's own `gradle.properties`, so a machine that pins a JDK
+there cannot be overridden from inside the repo. Daemon JVM criteria outranks
+both, and Gradle will **download** a matching JDK into `~/.gradle/jdks/` if the
+machine has none — so a fresh clone and CI both work, at the cost of a one-time
+download on the first Android build.
+
 ## Running on a device
 Both handsets are real; neither is a simulator. They are not equally
 drivable, and the asymmetry decides how verification is done.
