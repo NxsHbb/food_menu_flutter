@@ -2,6 +2,32 @@
 
 Newest first. One entry per completed task.
 
+## Fix — four auth tests that started failing on their own
+
+Branch `fix/token-fixture-expiry`, PR TBD. **App only, test code only.**
+
+Found while running the gates for the Phase 13 lint work, not reported: the
+suite was **1173 passing, 4 failing** against a tree identical to `main`.
+
+`sessionFor()`, the shared signed-in-session fixture, pinned its clock to
+`DateTime(2026, 11, 5, 12)` and gave the refresh token 30 days. That expiry
+was **2026-12-05 12:00**, so from 2026-12-06 the fixture handed every test a
+session whose refresh token was already dead. Four tests in
+`token_persistence_test.dart` failed — a rotated pair never persisted, four
+concurrent refreshes all answering false, a blipped refresh clearing the
+session, a second refresh making no request. All four are the same fact: the
+controller refused to spend a spent token, which is the behaviour those tests
+exist to protect everywhere else.
+
+The fixture is on `DateTime.now()` now. `expiredRefresh()` is unchanged — it
+already built its expired pair relative to the clock, which is why it was the
+one refresh test that kept passing. `FINDINGS.md` has the rule that falls out
+of it.
+
+### Gates
+`flutter analyze` clean, `flutter test` **1177 pass** — the same 1177 task
+16.1 recorded, so nothing was skipped or deleted to get there.
+
 ## Task 16.1 — no store could switch push on
 
 Branch `mobile-app` in `tlp-food-menu`, PR TBD. **Free plugin only.**
