@@ -2,6 +2,51 @@
 
 Newest first. One entry per completed task.
 
+## Fix — the release APK, which had not built since the toolchain moved
+
+Branch `fix/release-lint-jdk`, PR TBD. **App only, one Gradle file.**
+Clears the blocker recorded against **task 13.2**; 13.2 itself stays open.
+
+`flutter build apk --release` died in `lintVitalAnalyzeRelease` with
+`NoSuchMethodError: List.removeLast()`, blamed on `url_launcher_android` and
+`webview_flutter_android`. Neither plugin was at fault and neither was AGP.
+
+**The JDK was pinned outside the repo.** `~/.gradle/gradle.properties` set
+`org.gradle.java.home` to temurin-17, machine-wide. AGP 9.3.1 ships a lint
+whose classes are Java 17 bytecode calling a **Java 21** method, so it loads
+and then dies when the call is reached. Proved by running the same task on the
+same code with only the daemon JVM changed: fails on 17, passes on 21.
+
+### Why the fix is where it is
+A project `gradle.properties` cannot win — Gradle reads the one in
+`GRADLE_USER_HOME` first. Daemon JVM criteria does win:
+`android/gradle/gradle-daemon-jvm.properties` with `toolchainVersion=21`,
+verified from a cold start with every daemon stopped. Gradle then downloaded
+Adoptium 21.0.7 into `~/.gradle/jdks/` rather than using Android Studio's JBR,
+which its detection does not look inside — so a fresh clone and CI fix
+themselves and pay one download.
+
+**Habib's `~/.gradle/gradle.properties` is untouched.** It is machine-wide and
+affects his other projects, so the repo now selects its own JDK instead of
+asking him to change it.
+
+### Verified on the handset, not just in Gradle
+`app-release.apk` (57.4MB) built, installed on the OnePlus and launched: the
+shell draws, the brand colour is applied, no `FATAL` in logcat. The menu sits
+on a spinner because the baked-in default base URL is `192.168.0.171:8080`,
+the Mac is now on `192.168.0.145`, and the dev site is not running — unrelated
+to this fix, and a release APK for real use is built with
+`--dart-define=FOOD_MENU_BASE_URL=...` anyway.
+
+**Still signed with the debug key.** `android/app/build.gradle.kts` carries
+Flutter's default TODO, so this proves the build, not the signing. Signing is
+13.2's remaining work.
+
+### Gates
+`flutter analyze` clean, `flutter test` **1177 pass** — on top of
+`fix/token-fixture-expiry`, without which four auth tests fail for reasons
+that have nothing to do with this branch.
+
 ## Fix — four auth tests that started failing on their own
 
 Branch `fix/token-fixture-expiry`, PR TBD. **App only, test code only.**
